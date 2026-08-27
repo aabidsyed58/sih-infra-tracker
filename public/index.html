@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SIH26122 Tracker — Infrastructure Progress Intelligence Platform</title>
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%232563eb'/><text x='50' y='65' font-size='50' fill='white' text-anchor='middle' font-family='sans-serif'>▣</text></svg>">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
+</head>
+<body>
+<div id="loginScreen" class="login-screen">
+  <div class="login-topbar">
+    <div class="brand"><span class="brand-icon">▣</span><span>SIH26122 Tracker</span></div>
+    <select id="langSelectLogin" class="lang-select"></select>
+  </div>
+  <div class="login-card">
+    <div class="brand-icon">▣</div>
+    <h1 data-i18n="login_title">Sign in to your account</h1>
+    <p class="sub" data-i18n="login_sub">Intelligent Data Capture &amp; Real-Time Progress Tracking</p>
+    <div id="loginError" class="login-error hidden"></div>
+    <div class="field">
+      <label data-i18n="login_role_label">I am signing in as</label>
+      <div class="role-tabs" id="roleTabs">
+        <button type="button" class="active" data-role="engineer" data-i18n="login_role_engineer">Site Engineer</button>
+        <button type="button" data-role="manager" data-i18n="login_role_manager">Project Manager</button>
+        <button type="button" data-role="admin" data-i18n="login_role_admin">Admin</button>
+      </div>
+    </div>
+    <div class="field">
+      <label data-i18n="login_id_label">Employee / User ID</label>
+      <input id="loginId" data-i18n-ph="login_id_ph" value="ENG-1042" placeholder="e.g. ENG-1042" autocomplete="username">
+    </div>
+    <div class="field">
+      <label data-i18n="login_pw_label">Password</label>
+      <input id="loginPw" type="password" value="engineer123" data-i18n-ph="login_pw_ph" placeholder="Enter password" autocomplete="current-password">
+    </div>
+    <div class="forgot-row">
+      <button type="button" class="link-btn" data-i18n="login_forgot" onclick="showToast(t[window.appState.lang].toast_forgot)">Forgot password?</button>
+    </div>
+    <button class="btn" style="width:100%" id="loginBtn" onclick="attemptLogin()" data-i18n="login_btn">Sign In</button>
+    <div id="loginChecking" class="checking hidden"><span class="spin"></span><span data-i18n="login_checking">Verifying credentials with server…</span></div>
+    <div class="login-demo" data-i18n="login_demo_hint">Pre-configured Live Credentials:<br>• Site Engineer: <b>ENG-1042</b> / <b>engineer123</b><br>• Project Manager: <b>MGR-2001</b> / <b>manager123</b><br>• Admin: <b>ADM-9001</b> / <b>admin123</b></div>
+  </div>
+</div>
+
+<div id="appRoot" class="app hidden">
+  <header class="topbar">
+    <div class="brand"><span class="brand-icon">▣</span><span>SIH26122 Tracker</span><small data-i18n="brand_sub">Infra Progress Intelligence</small></div>
+    <nav class="mainnav">
+      <button class="active" data-page="dashboard" data-i18n="nav_dashboard">📊 Dashboard</button>
+      <button data-page="gis" data-i18n="nav_gis">🗺 GIS Map</button>
+      <button data-page="projects" data-i18n="nav_projects">📁 Projects</button>
+      <button data-page="update" data-i18n="nav_update">📝 Daily Update</button>
+      <button data-page="alerts" data-i18n="nav_alerts">⚠️ Alerts</button>
+      <button data-page="analysis" data-i18n="nav_analysis">👁 AI Analysis</button>
+      <button data-page="reports" data-i18n="nav_reports">📄 Reports</button>
+      <button data-page="admin" id="navAdmin" data-i18n="nav_admin">🛠 Admin</button>
+    </nav>
+    <div class="cloud-pill" id="cloudStatusPill" onclick="openCloudLedger()">
+      <span>☁️</span><span id="cloudStatusText" data-i18n="cloud_synced">Cloud Synced</span>
+    </div>
+    <div class="live"><i></i><span data-i18n="live_label">Live</span></div>
+    <select id="langSelectTop" class="lang-select"></select>
+    <span class="user-chip" id="userChip"></span>
+    <button class="logout" id="logoutBtn" data-i18n="logout">Logout</button>
+  </header>
+
+  <main class="container">
+    <section id="dashboard" class="page active">
+      <div class="page-head">
+        <div>
+          <h1 id="dashWelcome" data-i18n="dash_welcome">Welcome back 👋</h1>
+          <p data-i18n="dash_sub">Unified intelligence across Computer Vision, GIS, Analytics, and Cloud records.</p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="badge purple" id="cloudLatencyBadge">⚡ 38ms Cloud API</span>
+          <span class="badge blue" id="clock">--</span>
+        </div>
+      </div>
+      <div id="dashDelayBanner" class="delay-callout" style="margin-bottom:18px">
+        <span>⏳</span><span id="dashDelayText">Portfolio AI Projection: Primary corridor (STE-001) is <b>delayed by 9 days</b>. Urgent resource reallocation advised.</span>
+      </div>
+      <div class="grid5">
+        <div class="card kpi-card"><div class="kpi-label" data-i18n="kpi_active_sites">Active Sites</div><div class="kpi" id="kpiSites">4</div><div class="kpi-note" data-i18n="kpi_active_sites_note">Across all projects</div></div>
+        <div class="card kpi-card"><div class="kpi-label" data-i18n="kpi_critical">Critical Delays</div><div class="kpi" style="color:var(--red)" id="kpiCritical">2</div><div class="kpi-note" data-i18n="kpi_critical_note">&gt;7 days behind schedule</div></div>
+        <div class="card kpi-card"><div class="kpi-label" data-i18n="kpi_risk">At Risk</div><div class="kpi" style="color:var(--yellow)" id="kpiRisk">1</div><div class="kpi-note" data-i18n="kpi_risk_note">1–7 days behind</div></div>
+        <div class="card kpi-card"><div class="kpi-label" data-i18n="kpi_ontrack">On Track</div><div class="kpi" style="color:var(--green)" id="kpiTrack">1</div><div class="kpi-note" data-i18n="kpi_ontrack_note">Ahead or on baseline</div></div>
+        <div class="card kpi-card"><div class="kpi-label" data-i18n="kpi_max_delay">Max Projected Delay</div><div class="kpi" style="color:#b91c1c" id="kpiMaxDelay">18d</div><div class="kpi-note" data-i18n="kpi_max_delay_note">STE-004 Rural Road</div></div>
+      </div>
+      <div class="section grid2">
+        <div class="card">
+          <div class="card-title">
+            <span data-i18n="chart_title">Overall Progress &amp; Forecast Trend</span>
+            <select id="chartSiteSelect" style="width:auto;padding:4px 8px;font-size:11px" onchange="renderProgressChart()">
+              <option value="ALL">All Projects (Aggregate)</option>
+              <option value="STE-001" selected>STE-001: Highway Bridge</option>
+              <option value="STE-002">STE-002: Metro Station</option>
+              <option value="STE-003">STE-003: Water Treatment</option>
+              <option value="STE-004">STE-004: Rural Road</option>
+            </select>
+          </div>
+          <div class="chart-container"><svg id="trendSvg" viewBox="0 0 620 230" preserveAspectRatio="none"></svg></div>
+          <div class="legend">
+            <span><i class="dot" style="background:#2563eb"></i><span data-i18n="legend_planned">Planned Baseline</span></span>
+            <span><i class="dot" style="background:#dc2626"></i><span data-i18n="legend_actual">Actual Progress</span></span>
+            <span><i class="dot" style="background:#ca8a04"></i><span data-i18n="legend_projected">AI Linear Delay Forecast</span></span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">
+            <span data-i18n="alerts_card_title">Active Delay &amp; Risk Alerts</span>
+            <span class="badge red">3 Active</span>
+          </div>
+          <div class="alert-list" id="recentAlerts"></div>
+          <button class="btn secondary" style="width:100%;margin-top:12px" onclick="navigate('alerts')"><span data-i18n="view_all_alerts">View all alerts &amp; recommendations →</span></button>
+        </div>
+      </div>
+      <div class="section card">
+        <div class="card-title" data-i18n="quick_title">Quick Actions</div>
+        <div class="quick">
+          <button onclick="navigate('analysis')"><span class="quick-icon">📷</span><span data-i18n="quick_progress">AI Vision Capture</span></button>
+          <button onclick="navigate('gis')"><span class="quick-icon">🗺</span><span data-i18n="quick_map">Interactive GIS Map</span></button>
+          <button onclick="navigate('update')"><span class="quick-icon">📤</span><span data-i18n="quick_submit">Submit Update</span></button>
+          <button onclick="navigate('alerts')"><span class="quick-icon">⚠️</span><span data-i18n="quick_alerts">Delay Risks</span></button>
+          <button onclick="navigate('reports')"><span class="quick-icon">📄</span><span data-i18n="quick_reports">Audit Reports</span></button>
+          <button onclick="navigate('admin')"><span class="quick-icon">🛠</span><span data-i18n="quick_admin">Admin Console</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="gis" class="page">
+      <div class="page-head">
+        <div>
+          <h1 data-i18n="gis_title">GIS Spatial Intelligence Map</h1>
+          <p data-i18n="gis_sub">Real-time geospatial monitoring with OpenStreetMap layers, GPS EXIF geotagging, and chainage tracking.</p>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn secondary" onclick="centerGisMap(28.6139, 77.2090, 11)">📍 Focus Delhi Corridor</button>
+          <button class="btn secondary" onclick="fitAllMarkers()">🌐 Zoom All Sites</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="map-toolbar">
+          <span style="font-weight:700;font-size:11px" data-i18n="filter_by">Filter Map:</span>
+          <button class="map-filter-btn active" onclick="filterGisMarkers('ALL', this)">All Sites (4)</button>
+          <button class="map-filter-btn" onclick="filterGisMarkers('critical', this)">Critical (2)</button>
+          <button class="map-filter-btn" onclick="filterGisMarkers('warning', this)">At Risk (1)</button>
+          <button class="map-filter-btn" onclick="filterGisMarkers('safe', this)">On Track (1)</button>
+          <button class="map-filter-btn" onclick="filterGisMarkers('geotag', this)">📸 Geotagged Photos (<span id="gisPhotoCount">0</span>)</button>
+        </div>
+        <div id="gisMap"></div>
+        <div class="grid3" style="margin-top:14px;font-size:11px">
+          <div class="info-box"><b>📍 Geospatial Resolution:</b> High-precision WGS84 coordinates mapped against project chainage benchmarks (e.g. Km 42+500).</div>
+          <div class="info-box yellow"><b>📷 Photo EXIF Geotagging:</b> When site engineers upload photographs, camera GPS tags are automatically extracted and plotted.</div>
+          <div class="info-box purple"><b>🛣 Corridor Vectorization:</b> Bridge and linear highway alignments are highlighted with vector corridor polylines.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="projects" class="page">
+      <div class="detail">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+          <h2 data-i18n="projects_title" style="margin:0">Project Details &amp; Schedule</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select id="projectSelect" style="width:240px" onchange="loadProjectDetails(this.value)"></select>
+            <button id="newProjectBtn" class="btn" onclick="openNewProjectModal()">＋ New Project</button>
+          </div>
+        </div>
+        <div id="projectDelayBanner" class="delay-callout" style="margin-bottom:14px">
+          <span>⏳</span><span id="projectDelayText">Project likely to be delayed by <b>9 days</b> based on current burn rate.</span>
+        </div>
+        <div class="card">
+          <div class="detail-grid">
+            <div class="label" data-i18n="proj_name_label">Project Name</div><div class="value" id="pDetailName">Highway Bridge Extension</div>
+            <div class="label" data-i18n="proj_id_label">Project ID</div><div class="value" id="pDetailId">SIH-001 (STE-001)</div>
+            <div class="label" data-i18n="proj_location_label">Location / Coordinates</div><div class="value" id="pDetailLoc">New Delhi, India (28.6139° N, 77.2090° E)</div>
+            <div class="label" data-i18n="proj_start_label">Start Date</div><div class="value" id="pDetailStart">1st Jan, 2026</div>
+            <div class="label" data-i18n="proj_completion_label">Planned Completion</div><div class="value" id="pDetailEnd">Dec 31, 2027</div>
+            <div class="label" data-i18n="proj_budget_label">Budget</div><div class="value" id="pDetailBudget">₹250 Crore</div>
+            <div class="label" data-i18n="proj_contractor_label">Contractor</div><div class="value" id="pDetailContractor">ABC Infra Pvt Ltd</div>
+            <div class="label" data-i18n="proj_status_label">Current Status</div><div id="pDetailStatus"><span class="badge red">Critical Delay</span></div>
+            <div class="label" data-i18n="proj_delay_label">Delay Forecast</div><div class="value" id="pDetailDelayVal" style="color:#b91c1c;font-weight:800">+9 Days Projected Delay</div>
+            <div class="label" data-i18n="proj_progress_label">Overall Progress</div><div class="value" id="pDetailProgress">62.2% (Planned 68.0%)</div>
+            <div class="label">Progress Bar</div>
+            <div><div class="progress" style="height:10px"><div id="pDetailBar" style="width:62.2%"></div></div></div>
+          </div>
+          <div style="margin-top:16px;display:flex;gap:8px">
+            <button class="btn" onclick="openProjectInGis()"><span data-i18n="view_on_gis">View on GIS Map 🗺</span></button>
+            <button class="btn secondary" onclick="navigate('analysis')"><span data-i18n="inspect_ai">Inspect AI Evidence 👁</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="update" class="page">
+      <div class="form">
+        <h2 data-i18n="update_title">Daily Site Update</h2>
+        <div class="sub" data-i18n="update_sub">Submit field progress for instant synchronization with Central Cloud &amp; GIS records</div>
+        <div class="card">
+          <div class="field">
+            <label data-i18n="update_site_label">Site / Project</label>
+            <select id="siteId">
+              <option value="STE-001">STE-001: Highway Bridge Extension (New Delhi)</option>
+              <option value="STE-002">STE-002: Metro Station Foundation (Bengaluru)</option>
+              <option value="STE-003">STE-003: Water Treatment Plant (Pune)</option>
+              <option value="STE-004">STE-004: Rural Road Package B (Varanasi)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label data-i18n="update_wbs_label">WBS Component / Stage</label>
+            <select id="wbsStage">
+              <option value="Pier & Substructure Concrete">Pier &amp; Substructure Concrete</option>
+              <option value="Prestressed Girder Erection">Prestressed Girder Erection</option>
+              <option value="Deck Slab Concreting">Deck Slab Concreting</option>
+              <option value="Earthwork & Subgrade Compaction">Earthwork &amp; Subgrade Compaction</option>
+            </select>
+          </div>
+          <div class="field">
+            <label data-i18n="update_qty_label">Quantity Completed Today (km or m³)</label>
+            <input id="qtyToday" value="0.42 km" placeholder="e.g. 0.42 km or 420 m³">
+          </div>
+          <div class="field">
+            <label data-i18n="update_location_label">Location / Chainage Reference</label>
+            <input id="updateLocation" value="Km 42+500 (Pier 14-16)">
+          </div>
+          <div class="field">
+            <label data-i18n="update_remarks_label">Activity / Remarks</label>
+            <textarea id="remarks">Concrete pouring and curing completed at pier section. 3 dump trucks and 14 personnel active on site.</textarea>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn" onclick="submitUpdate()" data-i18n="update_submit_btn">Submit &amp; Sync to Cloud</button>
+            <button class="btn secondary" onclick="navigate('analysis')" data-i18n="update_addphoto_btn">Upload AI Photo</button>
+          </div>
+          <div id="updateMessage" class="hidden info-box" style="margin-top:12px"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="alerts" class="page">
+      <div class="page-head">
+        <div>
+          <h1 data-i18n="alerts_page_title">Delay &amp; Schedule Risk Alerts</h1>
+          <p data-i18n="alerts_page_sub">Predictive schedule deviation alerts with concrete delay forecasts and mitigation protocols.</p>
+        </div>
+        <span class="badge red"><span id="activeAlertCount">3</span> <span data-i18n="active_word">Active Deviations</span></span>
+      </div>
+      <div id="riskCards"></div>
+    </section>
+
+    <section id="analysis" class="page">
+      <div class="page-head">
+        <div>
+          <h1 data-i18n="analysis_title">AI Construction Evidence &amp; Verification</h1>
+          <p data-i18n="analysis_sub">Upload site photos to run on-device Computer Vision inference, extract GPS EXIF tags, and project schedule delays.</p>
+        </div>
+        <span id="modelStatus" class="badge yellow" data-i18n="model_loading">Loading AI model…</span>
+      </div>
+      <div class="analysis-grid">
+        <div class="card">
+          <div class="card-title">
+            <span data-i18n="site_photo_title">Site Photo Evidence</span>
+            <span id="geotagBadge" class="badge blue hidden">📍 GPS Tag Detected</span>
+          </div>
+          <div class="upload">
+            <label for="photoInput" class="btn" style="cursor:pointer">
+              <span data-i18n="upload_btn">📸 Choose Photo or Take Picture</span>
+            </label>
+            <input id="photoInput" type="file" accept="image/*" capture="environment">
+            <p style="font-size:10px;color:var(--muted);margin-top:8px" data-i18n="upload_note">Browser runs local COCO-SSD / TensorFlow.js inference + auto-extracts EXIF GPS coordinates for GIS integration.</p>
+          </div>
+          <div id="exifInfoBox" class="info-box purple hidden" style="margin-top:10px">
+            <b>📍 Extracted Photo Geotag:</b> <span id="exifCoords">--</span><br>
+            <b>🕒 Timestamp:</b> <span id="exifTime">--</span>
+          </div>
+          <div class="site-photo" style="margin-top:12px">
+            <img id="preview" alt="Site Evidence Preview">
+            <canvas id="canvas" class="canvas"></canvas>
+          </div>
+          <div id="analysisLoader" class="hidden" style="margin-top:10px">
+            <div class="info-box"><span class="spin" style="display:inline-block;vertical-align:middle;margin-right:6px"></span><span data-i18n="analysis_processing">AI Computer Vision is processing the image…</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title" data-i18n="evidence_title">AI Evidence &amp; Delay Computation</div>
+          <div class="grid3" style="grid-template-columns:1fr 1fr 1fr">
+            <div><div class="kpi-label" data-i18n="det_label">Detection</div><div class="kpi" id="detConf">—</div></div>
+            <div><div class="kpi-label" data-i18n="act_label">Activity</div><div class="kpi" id="actConf">—</div></div>
+            <div><div class="kpi-label" data-i18n="quality_label">Quality</div><div class="kpi" id="quality">—</div></div>
+          </div>
+          <div class="section info-box">
+            <b data-i18n="detected_activity_label">Detected activity:</b> <span id="activityName" data-i18n="waiting_image">Waiting for image</span><br>
+            <span id="activityReason" data-i18n="upload_prompt">Upload a site image to generate visual evidence.</span>
+          </div>
+          <div class="section">
+            <div class="card-title" data-i18n="detected_objects_title">Detected Visual Entities</div>
+            <div id="detections" class="detect-list"><span style="color:var(--muted)" data-i18n="no_detections">No detections yet.</span></div>
+          </div>
+          <div class="section">
+            <div class="card-title" data-i18n="measurable_title">Measurable Physical Progress Inputs</div>
+            <div class="field"><label data-i18n="prev_qty_label">Previous completed quantity (km)</label><input id="previousQty" type="number" value="5.80" step=".01"></div>
+            <div class="field"><label data-i18n="verified_qty_label">Verified quantity from this evidence (km)</label><input id="verifiedQty" type="number" value="0.42" step=".01"></div>
+            <div class="field"><label data-i18n="target_qty_label">Total project target (km)</label><input id="targetQty" type="number" value="10.0" step=".01"></div>
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:6px">
+              <div><span class="kpi-label">Computed Progress</span><div class="kpi" id="actualProgress">62.2%</div></div>
+              <div><span class="kpi-label">Projected Delay</span><div class="kpi" id="analysisDelayKpi" style="color:#b91c1c">9 Days</div></div>
+            </div>
+            <div class="progress"><div id="actualBar" style="width:62.2%"></div></div>
+            <p style="font-size:9.5px;color:var(--muted);margin-top:6px" data-i18n="progress_formula_note">Progress = (Previous + Verified) ÷ Target × 100. AI confidence supports auditability while human-verified quantities ensure engineering accuracy.</p>
+          </div>
+          <button class="btn green" style="width:100%" onclick="applyProgress()" data-i18n="update_progress_btn">Apply Progress &amp; Sync Entire System</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="reports" class="page">
+      <div class="page-head">
+        <div>
+          <h1 data-i18n="reports_title">AI Evidence &amp; Progress Audit Report</h1>
+          <p data-i18n="reports_sub">Court &amp; ministry-grade verifiable daily summary with CV inference metadata and linear delay projection.</p>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn secondary" onclick="window.print()">🖨 Print</button>
+          <button class="btn" onclick="downloadReport()" data-i18n="export_btn">📥 Export Text Report</button>
+        </div>
+      </div>
+      <div class="report-box" id="report">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start">
+          <div>
+            <h2 data-i18n="report_heading" style="margin-bottom:4px">Infrastructure Progress Intelligence Report — STE-001</h2>
+            <p style="margin:0;color:var(--muted)"><b data-i18n="as_of_label">Generated as of:</b> <span id="reportDate"></span></p>
+          </div>
+          <span class="badge blue">SIH26122 Gov-Standard</span>
+        </div>
+        <div id="reportDelayBanner" class="delay-callout" style="margin:16px 0">
+          <span>⚠️</span><span id="reportDelayPunchline"><b>Project likely to be delayed by 9 days.</b> Schedule variance is −5.8 pp against the baseline target.</span>
+        </div>
+        <p><span data-i18n="report_intro_1">Current project progress is</span> <b id="reportProgress">62.2%</b> <span data-i18n="report_intro_2">compared with planned progress of</span> <b>68.0%</b>. <span data-i18n="report_intro_3">The project is currently behind schedule and requires immediate resource monitoring.</span></p>
+        <h3 data-i18n="ai_observation_title">AI Visual Evidence &amp; CV Inference</h3>
+        <p id="reportObservation" data-i18n="no_image_analyzed">No image has been analyzed in this session. Upload a site photograph from AI Analysis to populate evidence.</p>
+        <img id="reportPhoto" class="report-photo" alt="Audit Evidence Photo">
+        <h3 data-i18n="progress_schedule_title">Quantitative Progress &amp; Linear Schedule Forecast</h3>
+        <p>
+          <span data-i18n="report_prev_label">Previous completion:</span> <b id="reportPrevious">5.80 km</b><br>
+          <span data-i18n="report_added_label">Verified new work:</span> <b id="reportAdded">0.42 km</b><br>
+          <span data-i18n="report_completed_label">Current completion:</span> <b id="reportCompleted">6.22 km</b><br>
+          <span data-i18n="report_variance_label">Schedule variance:</span> <b id="reportVariance">−5.8 pp</b><br>
+          <span data-i18n="report_forecast_label">Projected delay at current rate:</span> <b id="reportDelayDaysVal" style="color:#b91c1c">9 Days</b>
+        </p>
+        <h3 data-i18n="recommendation_title">Actionable Recommendation</h3>
+        <p id="reportRecommendation" data-i18n="rec_behind">Verify current quantities with the site engineer and review resources, equipment and WBS constraints before updating the official project record.</p>
+        <p><span class="badge red"><span data-i18n="risk_level_label">Risk Level:</span> <span id="reportRisk" data-i18n="status_critical">Critical Delay</span></span></p>
+        <div class="info-box">
+          <b data-i18n="auditability_label">Auditability &amp; Cloud Integrity:</b>
+          <span data-i18n="auditability_text">Every record retains cryptographic SHA-256 hash, Image ID, GPS coordinates, timestamp, WBS activity code, model version (COCO-SSD v2.2), confidence scores, and engineer ID in PostgreSQL / SQLite DB.</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="admin" class="page">
+      <div class="page-head">
+        <div>
+          <h1 data-i18n="admin_title">Admin / Project Manager Executive Dashboard</h1>
+          <p data-i18n="admin_sub">Multi-project portfolio oversight, live delay predictions, and Spring Boot + PostgreSQL Cloud Sync ledger.</p>
+        </div>
+        <button class="btn secondary" onclick="openCloudLedger()">☁️ View Live Audit Ledger</button>
+      </div>
+      <div class="grid3">
+        <div class="card kpi-card"><div class="kpi-label" data-i18n="kpi_active_sites">Active Sites</div><div class="kpi" id="adminSites">0</div></div>
+        <div class="card kpi-card"><div class="kpi-label" data-i18n="kpi_critical">Critical Delays</div><div class="kpi" style="color:var(--red)" id="adminCritical">2</div></div>
+        <div class="card kpi-card"><div class="kpi-label" data-i18n="kpi_ontrack">On Track</div><div class="kpi" style="color:var(--green)" id="adminOnTrack">1</div></div>
+      </div>
+      <div class="section card admin-table">
+        <div class="card-title">
+          <span>Portfolio Project Health &amp; Delay Forecast Matrix</span>
+          <span class="badge blue">Live Multi-Site Database</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="table_site_id">Site ID</th>
+              <th data-i18n="table_project_name">Project Name</th>
+              <th data-i18n="table_actual">Actual %</th>
+              <th data-i18n="table_planned">Planned %</th>
+              <th data-i18n="table_delay">Delay Forecast</th>
+              <th data-i18n="table_status">Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="adminTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="footer" data-i18n="footer_text">
+      SIH26122 Tracker • AI + Computer Vision + Backend + Mobile PWA + GIS + Analytics + Cloud Architecture • SIH Review Edition
+    </div>
+  </main>
+</div>
+
+<div class="mobile-nav" id="mobileNav">
+  <button class="active" onclick="navigate('dashboard')"><span>📊</span><span data-i18n="nav_dashboard">Dash</span></button>
+  <button onclick="navigate('gis')"><span>🗺</span><span data-i18n="nav_gis">GIS</span></button>
+  <button onclick="navigate('analysis')"><span>👁</span><span data-i18n="nav_analysis">AI Vision</span></button>
+  <button onclick="navigate('update')"><span>📝</span><span data-i18n="nav_update">Update</span></button>
+  <button onclick="navigate('alerts')"><span>⚠️</span><span data-i18n="nav_alerts">Alerts</span></button>
+</div>
+
+<div id="newProjectModal" class="modal-overlay hidden" onclick="if(event.target===this)closeNewProjectModal()">
+  <div class="modal-card project-modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <div><h3 style="margin:0;font-size:18px">＋ Create New Infrastructure Project</h3><p class="sub" style="margin:4px 0 0">Add a project to the live SQLite portfolio.</p></div>
+      <button class="btn secondary" style="padding:4px 8px" onclick="closeNewProjectModal()">✕</button>
+    </div>
+    <div id="newProjectError" class="login-error hidden"></div>
+    <form id="newProjectForm" onsubmit="createNewProject(event)">
+      <div class="project-form-grid">
+        <div class="field"><label>Project ID (optional)</label><input id="npId" placeholder="Auto: STE-005"></div>
+        <div class="field"><label>Project Name *</label><input id="npName" required placeholder="e.g. Pipeline Expansion Phase 1"></div>
+        <div class="field"><label>Location *</label><input id="npLocation" required placeholder="City / State, India"></div>
+        <div class="field"><label>Contractor *</label><input id="npContractor" required placeholder="Contractor name"></div>
+        <div class="field"><label>Start Date *</label><input id="npStart" type="date" required></div>
+        <div class="field"><label>Planned Completion *</label><input id="npEnd" type="date" required></div>
+        <div class="field"><label>Budget *</label><input id="npBudget" required placeholder="₹100 Crore"></div>
+        <div class="field"><label>Target Quantity (km) *</label><input id="npTarget" type="number" min="0.01" step="0.01" value="10" required></div>
+        <div class="field"><label>Current Quantity (km)</label><input id="npPrev" type="number" min="0" step="0.01" value="0"></div>
+        <div class="field"><label>Planned Progress %</label><input id="npPlanned" type="number" min="0" max="100" step="0.1" value="0"></div>
+        <div class="field"><label>Latitude *</label><input id="npLat" type="number" step="0.000001" value="16.3067" required></div>
+        <div class="field"><label>Longitude *</label><input id="npLng" type="number" step="0.000001" value="80.4365" required></div>
+        <div class="field"><label>Chainage</label><input id="npChainage" placeholder="Km 00+000"></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+        <button type="button" class="btn secondary" onclick="closeNewProjectModal()">Cancel</button>
+        <button type="submit" class="btn" id="createProjectBtn">Create Project</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="cloudModal" class="modal-overlay hidden" onclick="if(event.target===this)closeCloudLedger()">
+  <div class="modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h3 style="margin:0;font-size:16px">☁️ Live Database &amp; Cryptographic SHA-256 Audit Ledger</h3>
+      <button class="btn secondary" style="padding:4px 8px" onclick="closeCloudLedger()">✕</button>
+    </div>
+    <p style="font-size:11px;color:var(--muted)">Connected to live backend persistence service. All progress updates generate signed cryptographic transaction records.</p>
+    <div class="info-box" style="margin-bottom:12px">
+      <b>Backend Endpoint:</b> <code>/api/audit-ledger</code> • <b>Status:</b> <span style="color:var(--green)">CONNECTED (200 OK)</span> • <b>Auth:</b> JWT Bearer active
+    </div>
+    <div class="card-title">Live Database Audit Trail</div>
+    <div id="cloudLedgerList" style="font-family:monospace;font-size:10.5px;max-height:240px;overflow-y:auto;background:#0f172a;color:#38bdf8;padding:12px;border-radius:6px"></div>
+    <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn secondary" onclick="simulateFullCloudSync()">🔄 Re-Sync Ledger</button>
+      <button class="btn" onclick="closeCloudLedger()">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script src="/js/i18n.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/gis.js"></script>
+<script src="/js/ai.js"></script>
+<script src="/js/app.js"></script>
+
+</body>
+</html>
